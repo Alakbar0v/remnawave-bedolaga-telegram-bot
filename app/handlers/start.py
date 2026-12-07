@@ -664,12 +664,12 @@ async def _activate_deep_link_promocode(
             buttons.append(
                 [
                     types.InlineKeyboardButton(
-                        text=f'{name} ({days} дн.)',
+                        text=texts.t('PROMOCODE_SUBSCRIPTION_OPTION').format(name=name, days=days),
                         callback_data=f'promo_sub:{sub["id"]}:{promo_code}',
                     )
                 ]
             )
-        buttons.append([types.InlineKeyboardButton(text='❌ Отмена', callback_data='back_to_menu')])
+        buttons.append([types.InlineKeyboardButton(text=texts.CANCEL, callback_data='back_to_menu')])
         try:
             await answer_func(
                 texts.t('PROMOCODE_SELECT_SUBSCRIPTION', '🎟️ К какой подписке применить промокод?'),
