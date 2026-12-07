@@ -146,6 +146,9 @@ class ReferralTermsResponse(BaseModel):
     first_topup_bonus_rubles: float
     inviter_bonus_kopeks: int
     inviter_bonus_rubles: float
+    # Личный фикс пригласившему за первое пополнение реферала. None — не задан,
+    # действуют общие правила (inviter_bonus_kopeks / фикс уровня).
+    personal_first_topup_bonus_kopeks: int | None = None
     max_commission_payments: int = 0
     partner_section_visible: bool = True
     # Под многоуровневой схемой поля выше ничем не управляют: начисления идут по

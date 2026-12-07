@@ -2668,6 +2668,10 @@ class User(Base):
     auto_promo_group_assigned = Column(Boolean, nullable=False, default=False)
     auto_promo_group_threshold_kopeks = Column(BigInteger, nullable=False, default=0)
     referral_commission_percent = Column(Integer, nullable=True)
+    # Персональная фиксированная награда пригласившему за ПЕРВОЕ пополнение его
+    # прямого реферала, в копейках. NULL — по общим правилам (REFERRAL_INVITER_BONUS_KOPEKS
+    # в классической схеме, фикс уровня в многоуровневой); 0 — фикс отключён лично ему.
+    referral_first_topup_bonus_kopeks = Column(Integer, nullable=True)
     # Выбор пользователя, куда класть дни реферальной награды. NULL — «решай сам»,
     # то есть прежний автоматический подбор. Хранится идентификатором конкретной
     # подписки, а не номером тарифа: подписок на один тариф может быть несколько.

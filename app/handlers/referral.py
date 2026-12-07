@@ -24,6 +24,7 @@ from app.utils.photo_message import edit_or_answer_photo
 from app.utils.user_utils import (
     get_detailed_referral_list,
     get_effective_referral_commission_percent,
+    get_effective_referral_inviter_bonus_kopeks,
     get_referral_analytics,
     get_user_referral_summary,
 )
@@ -164,11 +165,12 @@ async def show_referral_info(callback: types.CallbackQuery, db_user: User, db: A
             minimum=texts.format_price(settings.REFERRAL_MINIMUM_TOPUP_KOPEKS),
         )
 
-    if not levels_scheme and settings.REFERRAL_INVITER_BONUS_KOPEKS > 0:
+    inviter_fixed_bonus = get_effective_referral_inviter_bonus_kopeks(db_user)
+    if not levels_scheme and inviter_fixed_bonus > 0:
         referral_text += '\n' + texts.t(
             'REFERRAL_REWARD_INVITER',
             '• Вы получаете при первом пополнении реферала: <b>{bonus}</b>',
-        ).format(bonus=texts.format_price(settings.REFERRAL_INVITER_BONUS_KOPEKS))
+        ).format(bonus=texts.format_price(inviter_fixed_bonus))
 
     if not levels_scheme:
         if settings.REFERRAL_MAX_COMMISSION_PAYMENTS > 0:

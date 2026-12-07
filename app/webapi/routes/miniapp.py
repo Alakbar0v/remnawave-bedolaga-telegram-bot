@@ -116,6 +116,7 @@ from app.utils.timezone import format_local_datetime
 from app.utils.user_utils import (
     get_detailed_referral_list,
     get_effective_referral_commission_percent,
+    get_personal_referral_first_topup_bonus_kopeks,
     get_user_referral_summary,
 )
 
@@ -3065,6 +3066,9 @@ async def _build_referral_info(
     minimum_topup_kopeks = int(referral_settings.get('minimum_topup_kopeks') or 0)
     first_topup_bonus_kopeks = int(referral_settings.get('first_topup_bonus_kopeks') or 0)
     inviter_bonus_kopeks = int(referral_settings.get('inviter_bonus_kopeks') or 0)
+    personal_inviter_bonus = get_personal_referral_first_topup_bonus_kopeks(user)
+    if personal_inviter_bonus is not None:
+        inviter_bonus_kopeks = personal_inviter_bonus
     commission_percent = float(
         get_effective_referral_commission_percent(user) if user else referral_settings.get('commission_percent') or 0
     )

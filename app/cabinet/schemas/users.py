@@ -208,6 +208,8 @@ class UserReferralInfo(BaseModel):
     referrals_count: int = 0
     total_earnings_kopeks: int = 0
     commission_percent: int | None = None
+    # Личный фикс за первое пополнение реферала; None — по общим правилам.
+    first_topup_bonus_kopeks: int | None = None
     referred_by_id: int | None = None
     referred_by_username: str | None = None
 
@@ -474,6 +476,26 @@ class UpdateReferralCommissionResponse(BaseModel):
     success: bool
     old_commission_percent: int | None = None
     new_commission_percent: int | None = None
+    message: str
+
+
+class UpdateReferralFirstTopupBonusRequest(BaseModel):
+    """Request to update user's personal fixed bonus for a referral's first top-up."""
+
+    first_topup_bonus_kopeks: int | None = Field(
+        None,
+        ge=0,
+        le=100_000_000,
+        description='Fixed bonus in kopeks for a referral first top-up (null for default, 0 to disable)',
+    )
+
+
+class UpdateReferralFirstTopupBonusResponse(BaseModel):
+    """Response after personal first top-up bonus update."""
+
+    success: bool
+    old_first_topup_bonus_kopeks: int | None = None
+    new_first_topup_bonus_kopeks: int | None = None
     message: str
 
 

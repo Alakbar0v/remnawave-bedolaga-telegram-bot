@@ -91,6 +91,24 @@ def get_effective_referral_commission_percent(user: User) -> int:
     return percent
 
 
+def get_personal_referral_first_topup_bonus_kopeks(user: User | None) -> int | None:
+    """Личный фикс пригласившему за первое пополнение реферала или None, если не задан."""
+
+    value = getattr(user, 'referral_first_topup_bonus_kopeks', None) if user is not None else None
+    if not isinstance(value, int):
+        return None
+    return max(0, value)
+
+
+def get_effective_referral_inviter_bonus_kopeks(user: User | None) -> int:
+    """Фикс пригласившему за первое пополнение в классической схеме: личный или общий."""
+
+    personal = get_personal_referral_first_topup_bonus_kopeks(user)
+    if personal is not None:
+        return personal
+    return max(0, int(settings.REFERRAL_INVITER_BONUS_KOPEKS or 0))
+
+
 async def mark_user_as_had_paid_subscription(db: AsyncSession, user: User) -> bool:
     try:
         if user.has_had_paid_subscription:

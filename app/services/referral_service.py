@@ -17,7 +17,10 @@ from app.services.notification_delivery_service import (
     notification_delivery_service,
 )
 from app.utils.redis_client import create_redis
-from app.utils.user_utils import get_effective_referral_commission_percent
+from app.utils.user_utils import (
+    get_effective_referral_commission_percent,
+    get_effective_referral_inviter_bonus_kopeks,
+)
 
 
 logger = structlog.get_logger(__name__)
@@ -821,15 +824,14 @@ async def process_referral_registration(db: AsyncSession, new_user_id: int, refe
                 value1=html.escape(new_user.full_name),
                 value2=settings.format_price(settings.REFERRAL_MINIMUM_TOPUP_KOPEKS),
             )
-            if settings.REFERRAL_INVITER_BONUS_KOPEKS > 0 and commission_percent > 0:
+            inviter_fixed_bonus = get_effective_referral_inviter_bonus_kopeks(referrer)
+            if inviter_fixed_bonus > 0 and commission_percent > 0:
                 inviter_notification += texts.t(
                     'REFERRAL_GIFT_UI_012', 'вы получите {value1} + {value2}% от суммы пополнения.\n\n'
-                ).format(
-                    value1=settings.format_price(settings.REFERRAL_INVITER_BONUS_KOPEKS), value2=commission_percent
-                )
-            elif settings.REFERRAL_INVITER_BONUS_KOPEKS > 0:
+                ).format(value1=settings.format_price(inviter_fixed_bonus), value2=commission_percent)
+            elif inviter_fixed_bonus > 0:
                 inviter_notification += texts.t('REFERRAL_GIFT_UI_017', 'вы получите {value1}.\n\n').format(
-                    value1=settings.format_price(settings.REFERRAL_INVITER_BONUS_KOPEKS)
+                    value1=settings.format_price(inviter_fixed_bonus)
                 )
             elif commission_percent > 0:
                 inviter_notification += texts.t('REFERRAL_GIFT_UI_019', 'вы получите {value1}% от суммы.\n\n').format(
@@ -1187,7 +1189,9 @@ async def process_referral_topup(db: AsyncSession, user_id: int, topup_amount_ko
                     )
 
             commission_amount = int(topup_amount_kopeks * commission_percent / 100)
-            inviter_bonus = settings.REFERRAL_INVITER_BONUS_KOPEKS + commission_amount
+            # Личный фикс партнёра заменяет общий REFERRAL_INVITER_BONUS_KOPEKS.
+            inviter_fixed_bonus = get_effective_referral_inviter_bonus_kopeks(referrer)
+            inviter_bonus = inviter_fixed_bonus + commission_amount
 
             if inviter_bonus > 0:
                 balance_ok = await add_user_balance(
@@ -1216,10 +1220,10 @@ async def process_referral_topup(db: AsyncSession, user_id: int, topup_amount_ko
 
                     if bot:
                         bonus_parts = []
-                        if settings.REFERRAL_INVITER_BONUS_KOPEKS > 0:
+                        if inviter_fixed_bonus > 0:
                             bonus_parts.append(
                                 texts.t('REFERRAL_GIFT_UI_028', 'фикс. бонус {value1}').format(
-                                    value1=settings.format_price(settings.REFERRAL_INVITER_BONUS_KOPEKS)
+                                    value1=settings.format_price(inviter_fixed_bonus)
                                 )
                             )
                         if commission_amount > 0:

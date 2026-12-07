@@ -112,6 +112,8 @@ from ..schemas.users import (
     UpdatePromoGroupResponse,
     UpdateReferralCommissionRequest,
     UpdateReferralCommissionResponse,
+    UpdateReferralFirstTopupBonusRequest,
+    UpdateReferralFirstTopupBonusResponse,
     UpdateRestrictionsRequest,
     UpdateRestrictionsResponse,
     UpdateSubscriptionRequest,
@@ -851,6 +853,7 @@ async def get_user_detail(
         referrals_count=referrals_count,
         total_earnings_kopeks=referral_earnings,
         commission_percent=user.referral_commission_percent,
+        first_topup_bonus_kopeks=user.referral_first_topup_bonus_kopeks,
         referred_by_id=user.referred_by_id,
         referred_by_username=referred_by_username,
     )
@@ -2597,6 +2600,57 @@ async def update_user_referral_commission(
         old_commission_percent=old_commission,
         new_commission_percent=request.commission_percent,
         message='Referral commission updated',
+    )
+
+
+@router.post('/{user_id}/referral-first-topup-bonus', response_model=UpdateReferralFirstTopupBonusResponse)
+async def update_user_referral_first_topup_bonus(
+    user_id: int,
+    request: UpdateReferralFirstTopupBonusRequest,
+    admin: User = Depends(require_permission('users:referral')),
+    db: AsyncSession = Depends(get_cabinet_db),
+):
+    """Update user's personal fixed bonus for a referral's first top-up."""
+    # Тот же запрет, что и для процента: админ не назначает награду сам себе.
+    if user_id == admin.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail='Admin cannot modify their own referral bonus',
+        )
+
+    user = await get_user_by_id(db, user_id)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail='User not found',
+        )
+
+    old_bonus = user.referral_first_topup_bonus_kopeks
+    user.referral_first_topup_bonus_kopeks = request.first_topup_bonus_kopeks
+    user.updated_at = datetime.now(UTC)
+    await PermissionService.log_action(
+        db,
+        user_id=admin.id,
+        action='update_referral_first_topup_bonus',
+        resource_type='user',
+        resource_id=str(user_id),
+        details={'old_bonus_kopeks': old_bonus, 'new_bonus_kopeks': request.first_topup_bonus_kopeks},
+    )
+    await db.commit()
+
+    logger.info(
+        'Admin changed referral first top-up bonus for user',
+        admin_id=admin.id,
+        user_id=user_id,
+        old_bonus_kopeks=old_bonus,
+        bonus_kopeks=request.first_topup_bonus_kopeks,
+    )
+
+    return UpdateReferralFirstTopupBonusResponse(
+        success=True,
+        old_first_topup_bonus_kopeks=old_bonus,
+        new_first_topup_bonus_kopeks=request.first_topup_bonus_kopeks,
+        message='Referral first top-up bonus updated',
     )
 
 

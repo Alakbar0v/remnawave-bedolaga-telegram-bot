@@ -1222,6 +1222,17 @@ async def execute_merge(
             value=primary.referral_commission_percent,
         )
 
+    # 13b. Перенос личного фикса за первое пополнение реферала — по тому же правилу.
+    secondary_first_bonus = getattr(secondary, 'referral_first_topup_bonus_kopeks', None)
+    if secondary_first_bonus is not None and getattr(primary, 'referral_first_topup_bonus_kopeks', None) is None:
+        primary.referral_first_topup_bonus_kopeks = secondary_first_bonus
+        logger.info(
+            'Перенесён referral_first_topup_bonus_kopeks',
+            primary_id=primary.id,
+            secondary_id=secondary.id,
+            value=secondary_first_bonus,
+        )
+
     # 13a. Реферальный код — один на аккаунт. Остаётся тот, по которому люди уже
     # приходили: иначе разосланная ссылка поглощённого аккаунта умирает вместе с ним.
     # Оба в ходу или оба без рефералов — остаётся код инициатора.

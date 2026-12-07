@@ -52,7 +52,10 @@ from app.utils.formatting import user_html_link
 from app.utils.photo_message import safe_edit_or_resend
 from app.utils.subscription_time import format_time_left, local_days_until
 from app.utils.timezone import format_local_datetime
-from app.utils.user_utils import get_effective_referral_commission_percent
+from app.utils.user_utils import (
+    get_effective_referral_commission_percent,
+    get_personal_referral_first_topup_bonus_kopeks,
+)
 
 
 logger = structlog.get_logger(__name__)
@@ -1612,6 +1615,36 @@ async def show_user_management(callback: types.CallbackQuery, db_user: User, db:
     await callback.answer()
 
 
+def _describe_referral_first_bonus(user: User, texts) -> str:
+    """Строка о фиксе пригласившему за первое пополнение реферала."""
+    personal = get_personal_referral_first_topup_bonus_kopeks(user)
+    levels_scheme = settings.is_referral_levels_scheme()
+
+    if personal is None:
+        if levels_scheme:
+            return texts.t(
+                'ADMIN_USER_REFERRAL_FIRST_BONUS_LEVELS',
+                '• Фикс за первое пополнение: по уровням реферальной схемы',
+            )
+        return texts.t(
+            'ADMIN_USER_REFERRAL_FIRST_BONUS_DEFAULT',
+            '• Фикс за первое пополнение: {amount} (стандартное значение)',
+        ).format(amount=settings.format_price(settings.REFERRAL_INVITER_BONUS_KOPEKS))
+
+    if levels_scheme:
+        return texts.t(
+            'ADMIN_USER_REFERRAL_FIRST_BONUS_CUSTOM_LEVELS',
+            '• Индивидуальный фикс за первое пополнение: {amount} (вместо фикса уровня)',
+        ).format(amount=settings.format_price(personal))
+    return texts.t(
+        'ADMIN_USER_REFERRAL_FIRST_BONUS_CUSTOM',
+        '• Индивидуальный фикс за первое пополнение: {amount} (стандарт: {default})',
+    ).format(
+        amount=settings.format_price(personal),
+        default=settings.format_price(settings.REFERRAL_INVITER_BONUS_KOPEKS),
+    )
+
+
 async def _build_user_referrals_view(
     db: AsyncSession,
     language: str,
@@ -1671,6 +1704,8 @@ async def _build_user_referrals_view(
                 default_percent=default_percent,
             )
         )
+
+    lines.append(_describe_referral_first_bonus(user, texts))
 
     if referrals:
         lines.append(
@@ -1739,6 +1774,15 @@ async def _build_user_referrals_view(
             [
                 InlineKeyboardButton(
                     text=texts.t(
+                        'ADMIN_USER_REFERRAL_FIRST_BONUS_EDIT_BUTTON',
+                        '💵 Фикс за первое пополнение',
+                    ),
+                    callback_data=f'admin_user_ref_first_bonus_{user_id}',
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text=texts.t(
                         'ADMIN_USER_REFERRALS_EDIT_BUTTON',
                         '✏️ Редактировать',
                     ),
@@ -1768,12 +1812,22 @@ async def show_user_referrals(
     user_id = int(callback.data.split('_')[-1])
 
     current_state = await state.get_state()
-    if current_state in {AdminStates.editing_user_referrals, AdminStates.editing_user_referral_percent}:
+    if current_state in {
+        AdminStates.editing_user_referrals,
+        AdminStates.editing_user_referral_percent,
+        AdminStates.editing_user_referral_first_bonus,
+    }:
         data = await state.get_data()
         preserved_data = {
             key: value
             for key, value in data.items()
-            if key not in {'editing_referrals_user_id', 'referrals_message_id', 'editing_referral_percent_user_id'}
+            if key
+            not in {
+                'editing_referrals_user_id',
+                'referrals_message_id',
+                'editing_referral_percent_user_id',
+                'editing_referral_first_bonus_user_id',
+            }
         }
         await state.clear()
         if preserved_data:
@@ -2037,6 +2091,215 @@ async def process_referral_percent_input(
         '✅ Процент обновлён: {percent}%',
     ).format(percent=effective_percent)
 
+    view = await _build_user_referrals_view(db, db_user.language, int(user_id))
+    if view:
+        text, keyboard = view
+        await message.answer(f'{success_message}\n\n{text}', reply_markup=keyboard)
+    else:
+        await message.answer(success_message)
+
+
+# Быстрые суммы личного фикса, в копейках.
+_REFERRAL_FIRST_BONUS_PRESETS_KOPEKS = (5000, 10000, 20000, 50000)
+
+
+@admin_required
+@error_handler
+async def start_edit_referral_first_bonus(
+    callback: types.CallbackQuery,
+    db_user: User,
+    state: FSMContext,
+    db: AsyncSession,
+):
+    user_id = int(callback.data.split('_')[-1])
+    texts = get_texts(db_user.language)
+
+    user = await get_user_by_id(db, user_id)
+    if not user:
+        await callback.answer(texts.t('ADMIN_USERS_REFERRALS_003', '❌ Пользователь не найден'), show_alert=True)
+        return
+
+    personal = get_personal_referral_first_topup_bonus_kopeks(user)
+    if settings.is_referral_levels_scheme():
+        default_label = texts.t('ADMIN_USER_REFERRAL_FIRST_BONUS_DEFAULT_LEVELS_LABEL', 'фикс уровня')
+    else:
+        default_label = settings.format_price(settings.REFERRAL_INVITER_BONUS_KOPEKS)
+    current_label = settings.format_price(personal) if personal is not None else default_label
+
+    prompt = texts.t(
+        'ADMIN_USER_REFERRAL_FIRST_BONUS_PROMPT',
+        (
+            '💵 <b>Индивидуальный фикс за первое пополнение реферала</b>\n\n'
+            'Сумма, которую пользователь получит, когда его приглашённый впервые пополнит баланс. '
+            'Заменяет стандартный фикс, процент комиссии начисляется как обычно.\n\n'
+            'Текущее значение: {current}\n'
+            'Стандартное значение: {default}\n\n'
+            "Отправьте сумму в рублях (0 — без фикса) или слово 'стандарт' для сброса."
+        ),
+    ).format(current=current_label, default=default_label)
+
+    preset_buttons = [
+        InlineKeyboardButton(
+            text=settings.format_price(amount),
+            callback_data=f'admin_user_ref_first_bonus_set_{user_id}_{amount}',
+        )
+        for amount in _REFERRAL_FIRST_BONUS_PRESETS_KOPEKS
+    ]
+    keyboard = InlineKeyboardMarkup(
+        inline_keyboard=[
+            preset_buttons[:2],
+            preset_buttons[2:],
+            [
+                InlineKeyboardButton(
+                    text=texts.t('ADMIN_USER_REFERRAL_FIRST_BONUS_ZERO_BUTTON', '🚫 Без фикса'),
+                    callback_data=f'admin_user_ref_first_bonus_set_{user_id}_0',
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text=texts.t('ADMIN_USER_REFERRAL_FIRST_BONUS_RESET_BUTTON', '♻️ Сбросить на стандартный'),
+                    callback_data=f'admin_user_ref_first_bonus_reset_{user_id}',
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text=texts.BACK,
+                    callback_data=f'admin_user_referrals_{user_id}',
+                )
+            ],
+        ]
+    )
+
+    await state.update_data(editing_referral_first_bonus_user_id=user_id)
+    await state.set_state(AdminStates.editing_user_referral_first_bonus)
+
+    await callback.message.edit_text(prompt, reply_markup=keyboard)
+    await callback.answer()
+
+
+async def _update_referral_first_bonus(
+    db: AsyncSession,
+    user_id: int,
+    amount_kopeks: int | None,
+    admin_id: int,
+) -> bool:
+    try:
+        user = await get_user_by_id(db, user_id)
+        if not user:
+            return False
+
+        user.referral_first_topup_bonus_kopeks = amount_kopeks
+        user.updated_at = datetime.now(UTC)
+        await db.commit()
+
+        logger.info(
+            'Админ обновил личный фикс за первое пополнение реферала',
+            admin_id=admin_id,
+            user_id=user_id,
+            amount_kopeks=amount_kopeks,
+        )
+        return True
+    except Exception as e:
+        logger.error('Ошибка обновления личного фикса за первое пополнение', user_id=user_id, e=e)
+        try:
+            await db.rollback()
+        except Exception as rollback_error:
+            logger.error('Ошибка отката транзакции', rollback_error=rollback_error)
+        return False
+
+
+def _referral_first_bonus_updated_message(texts, amount_kopeks: int | None) -> str:
+    if amount_kopeks is None:
+        return texts.t(
+            'ADMIN_USER_REFERRAL_FIRST_BONUS_RESET_DONE',
+            '✅ Фикс за первое пополнение сброшен на стандартный',
+        )
+    return texts.t(
+        'ADMIN_USER_REFERRAL_FIRST_BONUS_UPDATED',
+        '✅ Фикс за первое пополнение: {amount}',
+    ).format(amount=settings.format_price(amount_kopeks))
+
+
+@admin_required
+@error_handler
+async def set_referral_first_bonus_button(
+    callback: types.CallbackQuery,
+    db_user: User,
+    db: AsyncSession,
+    state: FSMContext,
+):
+    parts = callback.data.split('_')
+
+    if 'reset' in parts:
+        user_id = int(parts[-1])
+        amount_kopeks: int | None = None
+    else:
+        user_id = int(parts[-2])
+        amount_kopeks = max(0, int(parts[-1]))
+
+    texts = get_texts(db_user.language)
+
+    if not await _update_referral_first_bonus(db, user_id, amount_kopeks, db_user.id):
+        await callback.answer(
+            texts.t('ADMIN_USER_REFERRAL_FIRST_BONUS_FAILED', '❌ Не удалось обновить фикс'),
+            show_alert=True,
+        )
+        return
+
+    await state.clear()
+    await _render_referrals_after_update(
+        callback, db, db_user, user_id, _referral_first_bonus_updated_message(texts, amount_kopeks)
+    )
+    await callback.answer()
+
+
+@admin_required
+@error_handler
+async def process_referral_first_bonus_input(
+    message: types.Message,
+    db_user: User,
+    state: FSMContext,
+    db: AsyncSession,
+):
+    texts = get_texts(db_user.language)
+    data = await state.get_data()
+    user_id = data.get('editing_referral_first_bonus_user_id')
+
+    if not user_id:
+        await message.answer(texts.t('ADMIN_USERS_REFERRALS_005', '❌ Не удалось определить пользователя'))
+        return
+
+    raw_text = (message.text or '').strip()
+    normalized = raw_text.lower()
+
+    amount_kopeks: int | None
+    if normalized in {texts.t('ADMIN_USERS_REFERRALS_002', 'стандарт'), 'стандарт', 'standard', 'default'}:
+        amount_kopeks = None
+    else:
+        try:
+            amount_float = float(raw_text.replace(' ', '').replace(',', '.'))
+        except (TypeError, ValueError):
+            amount_float = -1.0
+
+        # Верхняя граница — защита от опечатки лишним нулём: колонка Integer.
+        # Сравнение цепочкой отсекает и nan, для которого любое «<»/«>» ложно.
+        if not 0 <= amount_float <= 1_000_000:
+            await message.answer(
+                texts.t(
+                    'ADMIN_USER_REFERRAL_FIRST_BONUS_INVALID',
+                    "❌ Введите сумму в рублях от 0 до 1 000 000 или слово 'стандарт'",
+                )
+            )
+            return
+        amount_kopeks = int(round(amount_float * 100))
+
+    if not await _update_referral_first_bonus(db, int(user_id), amount_kopeks, db_user.id):
+        await message.answer(texts.t('ADMIN_USER_REFERRAL_FIRST_BONUS_FAILED', '❌ Не удалось обновить фикс'))
+        return
+
+    await state.clear()
+
+    success_message = _referral_first_bonus_updated_message(texts, amount_kopeks)
     view = await _build_user_referrals_view(db, db_user.language, int(user_id))
     if view:
         text, keyboard = view
@@ -7667,6 +7930,21 @@ def register_handlers(dp: Dispatcher):
     dp.message.register(
         process_referral_percent_input,
         AdminStates.editing_user_referral_percent,
+    )
+
+    dp.callback_query.register(
+        start_edit_referral_first_bonus,
+        F.data.startswith('admin_user_ref_first_bonus_') & ~F.data.contains('_set_') & ~F.data.contains('_reset_'),
+    )
+
+    dp.callback_query.register(
+        set_referral_first_bonus_button,
+        F.data.startswith('admin_user_ref_first_bonus_set_') | F.data.startswith('admin_user_ref_first_bonus_reset_'),
+    )
+
+    dp.message.register(
+        process_referral_first_bonus_input,
+        AdminStates.editing_user_referral_first_bonus,
     )
 
     dp.callback_query.register(start_edit_user_referrals, F.data.startswith('admin_user_referrals_edit_'))

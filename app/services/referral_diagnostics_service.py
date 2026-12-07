@@ -802,11 +802,14 @@ class ReferralDiagnosticsService:
                                 )
 
                         # 4. Начисляем бонус рефереру
-                        from app.utils.user_utils import get_effective_referral_commission_percent
+                        from app.utils.user_utils import (
+                            get_effective_referral_commission_percent,
+                            get_effective_referral_inviter_bonus_kopeks,
+                        )
 
                         commission_percent = get_effective_referral_commission_percent(referrer)
                         commission_amount = int(first_topup.amount_kopeks * commission_percent / 100)
-                        inviter_bonus = max(settings.REFERRAL_INVITER_BONUS_KOPEKS, commission_amount)
+                        inviter_bonus = max(get_effective_referral_inviter_bonus_kopeks(referrer), commission_amount)
 
                         if inviter_bonus > 0:
                             detail.bonus_to_referrer_kopeks = inviter_bonus
@@ -878,7 +881,10 @@ class ReferralDiagnosticsService:
             MissingBonusReport со списком ненначисленных бонусов
         """
         from app.database.models import Transaction, TransactionType
-        from app.utils.user_utils import get_effective_referral_commission_percent
+        from app.utils.user_utils import (
+            get_effective_referral_commission_percent,
+            get_effective_referral_inviter_bonus_kopeks,
+        )
 
         report = MissingBonusReport()
 
@@ -951,7 +957,7 @@ class ReferralDiagnosticsService:
             # Бонусы НЕ начислены — добавляем в отчёт
             commission_percent = get_effective_referral_commission_percent(referrer)
             commission_amount = int(first_topup.amount_kopeks * commission_percent / 100)
-            referrer_bonus = max(settings.REFERRAL_INVITER_BONUS_KOPEKS, commission_amount)
+            referrer_bonus = max(get_effective_referral_inviter_bonus_kopeks(referrer), commission_amount)
 
             missing = MissingBonus(
                 referral_id=referral.id,

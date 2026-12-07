@@ -20,6 +20,10 @@ from app.database.models import (
     WithdrawalRequest,
     WithdrawalRequestStatus,
 )
+from app.utils.user_utils import (
+    get_effective_referral_inviter_bonus_kopeks,
+    get_personal_referral_first_topup_bonus_kopeks,
+)
 
 from ..dependencies import get_cabinet_db, get_current_cabinet_user, get_optional_cabinet_user
 from ..schemas.referral import (
@@ -460,8 +464,9 @@ async def get_referral_terms(
         minimum_topup_rubles=settings.REFERRAL_MINIMUM_TOPUP_KOPEKS / 100,
         first_topup_bonus_kopeks=settings.REFERRAL_FIRST_TOPUP_BONUS_KOPEKS,
         first_topup_bonus_rubles=settings.REFERRAL_FIRST_TOPUP_BONUS_KOPEKS / 100,
-        inviter_bonus_kopeks=settings.REFERRAL_INVITER_BONUS_KOPEKS,
-        inviter_bonus_rubles=settings.REFERRAL_INVITER_BONUS_KOPEKS / 100,
+        inviter_bonus_kopeks=get_effective_referral_inviter_bonus_kopeks(user),
+        inviter_bonus_rubles=get_effective_referral_inviter_bonus_kopeks(user) / 100,
+        personal_first_topup_bonus_kopeks=get_personal_referral_first_topup_bonus_kopeks(user),
         max_commission_payments=settings.REFERRAL_MAX_COMMISSION_PAYMENTS,
         partner_section_visible=settings.REFERRAL_PARTNER_SECTION_VISIBLE,
     )

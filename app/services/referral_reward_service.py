@@ -273,6 +273,23 @@ def _resolve_percent(config: LevelConfig, referrer: User, *, direct: bool) -> in
     return max(0, min(100, int(config.referrer_percent)))
 
 
+def _resolve_fixed(config: LevelConfig, referrer: User, *, direct: bool, event: str) -> int:
+    """Фиксированная сумма пригласившему на этом уровне.
+
+    Личный фикс партнёра (``User.referral_first_topup_bonus_kopeks``) заменяет
+    фикс уровня только на ПЕРВОМ пополнении и только прямому пригласившему — по
+    той же логике, что и личный процент: это условие его работы со своими
+    приглашёнными. На повторных пополнениях и на глубоких уровнях цепочки
+    действует фикс самого уровня. Личный 0 отключает фикс за первое пополнение.
+    """
+    if direct and event == RewardEvent.FIRST_TOPUP:
+        personal = getattr(referrer, 'referral_first_topup_bonus_kopeks', None)
+        if isinstance(personal, int):
+            return max(0, personal)
+
+    return max(0, int(config.referrer_fixed_kopeks or 0))
+
+
 async def count_level_payments(db: AsyncSession, referrer_id: int, referral_id: int, level: int, since=None) -> int:
     """Сколько раз этот уровень уже платил за эту пару.
 
@@ -561,8 +578,9 @@ async def build_reward_components(
         if config.money_enabled:
             if percent > 0 and topup_amount_kopeks > 0:
                 money += int(topup_amount_kopeks * percent / 100)
-            if config.referrer_fixed_kopeks:
-                money += max(0, int(config.referrer_fixed_kopeks))
+            fixed = _resolve_fixed(config, referrer, direct=direct, event=event)
+            if fixed:
+                money += fixed
 
         if money > 0 and config.max_payments > 0:
             paid = await count_level_payments(db, referrer.id, referee.id, level, since=config.created_at)
@@ -1537,6 +1555,20 @@ async def describe_active_levels(
             )
         )
         lines.append(texts.t(key, default).format(percent=personal_percent))
+
+    # Личный фикс за первое пополнение обещается, только если на первом
+    # пополнении вообще срабатывает денежный уровень: иначе платить его некому.
+    personal_fixed = getattr(viewer, 'referral_first_topup_bonus_kopeks', None) if viewer is not None else None
+    if isinstance(personal_fixed, int) and personal_fixed > 0:
+        configs = await ReferralRewardLevelService.get_all(db)
+        first_topup_triggers = _TRIGGERS_BY_EVENT[RewardEvent.FIRST_TOPUP]
+        if any(c.is_active and c.money_enabled and c.trigger in first_topup_triggers for c in configs.values()):
+            lines.append(
+                texts.t(
+                    'REFERRAL_LEVEL_PERSONAL_FIRST_TOPUP_BONUS',
+                    '💼 Ваш личный бонус за первое пополнение реферала: {amount}',
+                ).format(amount=settings.format_price(personal_fixed))
+            )
 
     return lines
 
