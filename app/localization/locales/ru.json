@@ -1535,6 +1535,8 @@
   "REFERRAL_REWARD_COMMISSION": "• Комиссия с каждого пополнения реферала: <b>{percent}%</b>",
   "REFERRAL_REWARD_COMMISSION_LIMITED": "• Комиссия с первых {max_payments} пополнений реферала: <b>{percent}%</b>",
   "REFERRAL_REWARD_INVITER": "• Вы получаете при первом пополнении реферала: <b>{bonus}</b>",
+  "REFERRAL_REWARD_INVITER_PER_INVITE": "• За каждого приглашённого вы получаете: <b>{bonus}</b> — когда он впервые пополнит баланс от <b>{minimum}</b>",
+  "REFERRAL_REWARD_INVITER_PER_INVITE_NO_MIN": "• За каждого приглашённого вы получаете: <b>{bonus}</b> — после его первого пополнения",
   "REFERRAL_REWARD_NEW_USER": "• Новый пользователь дополнительно получает: <b>{bonus}</b> при первом пополнении от <b>{minimum}</b>",
   "REFERRAL_SHARE_BUTTON": "📤 Поделиться",
   "REFERRAL_STATS_ACTIVE": "• Активных рефералов: <b>{count}</b>",

@@ -5051,6 +5051,9 @@
 - `tests/handlers/test_referral_invite.py` — Python-модуль
   Классы: нет
   Функции: `test_create_invite_message_wraps_links_in_code`, `test_create_invite_message_hides_cabinet_link_for_ru_en` — Cabinet link is not promoted to ru/en users on this screen — only the, `test_referral_qr_cache_tracks_link_and_owner`
+- `tests/handlers/test_referral_screen_rewards.py` — Python-модуль
+  Классы: нет
+  Функции: `test_shows_per_invite_reward_with_minimum_and_commission`, `test_personal_fixed_is_what_the_partner_sees`, `test_zero_commission_line_is_hidden`, `test_zero_global_commission_is_hidden_too`, `test_zero_fixed_hides_per_invite_line`, `test_without_minimum_the_threshold_is_not_promised`, `test_lines_are_localized`
 - `tests/handlers/test_referral_settings_screen.py` — Python-модуль
   Классы: `TestVisibility` (3 методов), `TestCurrentStateIsVisible` (3 методов), `TestSaving` (7 методов), `TestDaysTargetFollowsTheKindChoice` (2 методов), `TestAmountsAreShown` (2 методов)
   Функции: `allowed`, `sides` — Суммы сторон считает движок по настоящей БД — здесь она не предмет., `subs`, `test_every_handler_is_registered` — Обработчик без регистрации — кнопка, которая молча ничего не делает.

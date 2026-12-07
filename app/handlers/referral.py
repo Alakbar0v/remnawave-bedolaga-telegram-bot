@@ -54,6 +54,48 @@ async def _reward_tariff_names(db) -> dict[int, str]:
     return {row.id: row.name for row in result.all()}
 
 
+def _legacy_inviter_reward_lines(db_user: User, texts) -> str:
+    """Что пригласивший получает в классической схеме — строки для «Как работают награды».
+
+    Фикс за приглашённого называется прямо и с порогом: без порога строка обещает
+    награду за любое пополнение, а начисляется она только от
+    REFERRAL_MINIMUM_TOPUP_KOPEKS. Строка комиссии при 0% не выводится — «0%»
+    читается как сломанная программа, а не как её отсутствие.
+    """
+    lines = ''
+
+    inviter_fixed_bonus = get_effective_referral_inviter_bonus_kopeks(db_user)
+    if inviter_fixed_bonus > 0:
+        minimum = settings.REFERRAL_MINIMUM_TOPUP_KOPEKS
+        if minimum > 0:
+            line = texts.t(
+                'REFERRAL_REWARD_INVITER_PER_INVITE',
+                '• За каждого приглашённого вы получаете: <b>{bonus}</b> — когда он впервые пополнит баланс от <b>{minimum}</b>',
+            ).format(bonus=texts.format_price(inviter_fixed_bonus), minimum=texts.format_price(minimum))
+        else:
+            line = texts.t(
+                'REFERRAL_REWARD_INVITER_PER_INVITE_NO_MIN',
+                '• За каждого приглашённого вы получаете: <b>{bonus}</b> — после его первого пополнения',
+            ).format(bonus=texts.format_price(inviter_fixed_bonus))
+        lines += '\n' + line
+
+    commission_percent = get_effective_referral_commission_percent(db_user)
+    if commission_percent > 0:
+        if settings.REFERRAL_MAX_COMMISSION_PAYMENTS > 0:
+            commission_line = texts.t(
+                'REFERRAL_REWARD_COMMISSION_LIMITED',
+                '• Комиссия с первых {max_payments} пополнений реферала: <b>{percent}%</b>',
+            ).format(percent=commission_percent, max_payments=settings.REFERRAL_MAX_COMMISSION_PAYMENTS)
+        else:
+            commission_line = texts.t(
+                'REFERRAL_REWARD_COMMISSION',
+                '• Комиссия с каждого пополнения реферала: <b>{percent}%</b>',
+            ).format(percent=commission_percent)
+        lines += '\n' + commission_line
+
+    return lines
+
+
 async def show_referral_info(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
     # Проверяем, включена ли реферальная программа
     if not settings.is_referral_program_enabled():
@@ -165,29 +207,8 @@ async def show_referral_info(callback: types.CallbackQuery, db_user: User, db: A
             minimum=texts.format_price(settings.REFERRAL_MINIMUM_TOPUP_KOPEKS),
         )
 
-    inviter_fixed_bonus = get_effective_referral_inviter_bonus_kopeks(db_user)
-    if not levels_scheme and inviter_fixed_bonus > 0:
-        referral_text += '\n' + texts.t(
-            'REFERRAL_REWARD_INVITER',
-            '• Вы получаете при первом пополнении реферала: <b>{bonus}</b>',
-        ).format(bonus=texts.format_price(inviter_fixed_bonus))
-
     if not levels_scheme:
-        if settings.REFERRAL_MAX_COMMISSION_PAYMENTS > 0:
-            commission_line = texts.t(
-                'REFERRAL_REWARD_COMMISSION_LIMITED',
-                '• Комиссия с первых {max_payments} пополнений реферала: <b>{percent}%</b>',
-            ).format(
-                percent=get_effective_referral_commission_percent(db_user),
-                max_payments=settings.REFERRAL_MAX_COMMISSION_PAYMENTS,
-            )
-        else:
-            commission_line = texts.t(
-                'REFERRAL_REWARD_COMMISSION',
-                '• Комиссия с каждого пополнения реферала: <b>{percent}%</b>',
-            ).format(percent=get_effective_referral_commission_percent(db_user))
-
-        referral_text += '\n' + commission_line + '\n\n'
+        referral_text += _legacy_inviter_reward_lines(db_user, texts) + '\n\n'
 
     # Show bot link
     referral_text += (
