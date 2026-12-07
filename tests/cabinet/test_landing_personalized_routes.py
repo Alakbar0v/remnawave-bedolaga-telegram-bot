@@ -69,7 +69,8 @@ def _request() -> MagicMock:
 
 def test_landing_routes_registered(registered_paths) -> None:
     assert registered_paths.get('/cabinet/landing/{slug}') == {'GET'}
-    assert registered_paths.get('/cabinet/landing/{slug}/purchase') == {'POST'}
+    # GET — тот же запрос с телом в заголовке X-Purchase-Data, для CDN, режущих POST.
+    assert registered_paths.get('/cabinet/landing/{slug}/purchase') == {'GET', 'POST'}
     assert registered_paths.get('/cabinet/landing/purchase/{token}') == {'GET'}
 
 
@@ -307,6 +308,79 @@ async def test_purchase_stores_numeric_contact_and_user_id() -> None:
     assert create_kwargs['contact_value'] == '999', 'must store the numeric telegram id, not a username'
     assert create_kwargs['personalized_telegram_id'] == 999
     assert create_kwargs['user_id'] == 42
+
+
+# --- GET /{slug}/purchase — тело в заголовке X-Purchase-Data --------------
+
+
+def _encode_purchase_header(payload: object) -> str:
+    """base64url без паддинга — так заголовок собирает фронтенд."""
+    import base64
+    import json
+
+    raw = json.dumps(payload, ensure_ascii=False).encode('utf-8')
+    return base64.urlsafe_b64encode(raw).decode('ascii').rstrip('=')
+
+
+@pytest.mark.asyncio
+async def test_get_purchase_decodes_header_and_delegates_to_post() -> None:
+    from fastapi import Response
+
+    from app.cabinet.routes import landing as landing_routes
+
+    payload = {'tariff_id': 7, 'period_days': 90, 'payment_method': 'yookassa', 'telegram_id': 999}
+    raw_request = _request()
+    db = AsyncMock()
+    response = Response()
+    sentinel = object()
+
+    with patch.object(landing_routes, 'create_landing_purchase', AsyncMock(return_value=sentinel)) as post_mock:
+        result = await landing_routes.create_landing_purchase_get(
+            slug='promo',
+            raw_request=raw_request,
+            response=response,
+            x_purchase_data=_encode_purchase_header(payload),
+            db=db,
+        )
+
+    assert result is sentinel
+    post_mock.assert_awaited_once()
+    slug, body, forwarded_request, forwarded_db = post_mock.await_args.args
+    assert slug == 'promo'
+    assert body == _purchase_request()
+    assert forwarded_request is raw_request
+    assert forwarded_db is db
+    # Ответ с платёжной ссылкой не должен оседать в кэше CDN или браузера.
+    assert response.headers['Cache-Control'] == 'no-store'
+
+
+@pytest.mark.parametrize(
+    'header',
+    [
+        pytest.param('@@garbage@@', id='garbage'),
+        pytest.param('bm90LWpzb24', id='not-json'),  # base64url('not-json')
+        pytest.param(_encode_purchase_header([1, 2]), id='json-not-object'),
+        pytest.param(_encode_purchase_header({'tariff_id': 7}), id='invalid-request'),
+    ],
+)
+@pytest.mark.asyncio
+async def test_get_purchase_rejects_malformed_header_with_422(header: str) -> None:
+    from fastapi import Response
+
+    from app.cabinet.routes import landing as landing_routes
+
+    with patch.object(landing_routes, 'create_landing_purchase', AsyncMock()) as post_mock:
+        with pytest.raises(HTTPException) as exc_info:
+            await landing_routes.create_landing_purchase_get(
+                slug='promo',
+                raw_request=_request(),
+                response=Response(),
+                x_purchase_data=header,
+                db=AsyncMock(),
+            )
+
+    assert exc_info.value.status_code == 422
+    post_mock.assert_not_awaited()
 
 
 # --- PurchaseRequest validator -------------------------------------------
